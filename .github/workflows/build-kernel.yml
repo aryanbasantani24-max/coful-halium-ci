@@ -20,24 +20,16 @@ jobs:
       - name: Apply Halium kernel config requirements
         run: |
           cd kernel
-          echo "=== All config files ==="
-          find arch/arm64/configs -type f
-          DEFCONFIG_PATH=$(find arch/arm64/configs -type f | grep -iE 'coful|moto|mgk_64|mt6768' | grep -v 'debug' | head -n 1)
-          if [ -z "$DEFCONFIG_PATH" ]; then
-            DEFCONFIG_PATH=$(find arch/arm64/configs -maxdepth 2 -type f -name '*defconfig' | grep -v 'debug' | head -n 1)
-          fi
-          echo "Selected base defconfig: $DEFCONFIG_PATH"
-          cp "$DEFCONFIG_PATH" arch/arm64/configs/halium_coful_defconfig
+          echo "=== ext_config files ==="
+          ls -la arch/arm64/configs/ext_config/ || true
 
-          # Append coful ext_config if Motorola separated it
-          COFUL_EXT=$(find arch/arm64/configs -type f | grep -i 'coful' | grep -v 'debug' | head -n 1)
-          if [ -n "$COFUL_EXT" ] && [ "$COFUL_EXT" != "$DEFCONFIG_PATH" ]; then
-            echo "Merging coful ext_config: $COFUL_EXT"
-            cat "$COFUL_EXT" >> arch/arm64/configs/halium_coful_defconfig
+          BASE_DEF=$(find arch/arm64/configs -maxdepth 1 -type f -name '*_defconfig' | grep -iE 'k69v1_64_defconfig|mgk_64|mt6768|coful' | grep -v 'debug' | head -n 1)
+          if [ -z "$BASE_DEF" ]; then
+            BASE_DEF="arch/arm64/configs/k69v1_64_defconfig"
           fi
+          echo "Base defconfig: $BASE_DEF"
 
-          ../halium-tools/check-kernel-config arch/arm64/configs/halium_coful_defconfig -w || true
-          cat << 'EOF' >> arch/arm64/configs/halium_coful_defconfig
+          cat << 'EOF' > /tmp/halium.fragment
           CONFIG_SYSVIPC=y
           CONFIG_DEVTMPFS=y
           CONFIG_DEVTMPFS_MOUNT=y
@@ -54,10 +46,16 @@ jobs:
           CONFIG_ANDROID_BINDERFS=y
           EOF
 
+          EXT_FILES=$(find arch/arm64/configs/ext_config -type f 2>/dev/null | grep -iE 'coful|mt6768' | sort || true)
+          echo "Merging ext_config files: $EXT_FILES"
+
+          ARCH=arm64 scripts/kconfig/merge_config.sh -m -O out "$BASE_DEF" $EXT_FILES /tmp/halium.fragment
+          make O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=0 olddefconfig
+          ../halium-tools/check-kernel-config out/.config -w || true
+
       - name: Compile Halium-patched kernel
         run: |
           cd kernel
-          make O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=0 halium_coful_defconfig
           make -j$(nproc) O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=0 KCFLAGS="-w" Image.gz-dtb dtbs || \
           make -j1 O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=0 KCFLAGS="-w" Image.gz-dtb dtbs
 
