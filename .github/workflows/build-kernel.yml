@@ -47,9 +47,32 @@ jobs:
           make O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=0 olddefconfig
           ../halium-tools/check-kernel-config out/.config -w || true
 
-      - name: Compile Halium-patched kernel
+      - name: Patch missing Motorola symbols and compile Halium kernel
         run: |
           cd kernel
+
+          # Stub missing GC02M1_read_region if not defined in tree
+          if ! grep -rn "GC02M1_read_region" drivers/misc/mediatek/cam_cal/ | grep -qv "cam_cal_list.c"; then
+            cat << 'EOF' > drivers/misc/mediatek/cam_cal/src/mt6768/camera_project/coful/gc02m1_stub.c
+          unsigned int GC02M1_read_region(unsigned int addr, unsigned char *data, unsigned int size)
+          {
+              return 0;
+          }
+          EOF
+            echo "obj-y += gc02m1_stub.o" >> drivers/misc/mediatek/cam_cal/src/mt6768/camera_project/coful/Makefile
+          fi
+
+          # Stub missing moto_chg_tcmd_register if not defined in tree
+          if ! grep -rn "moto_chg_tcmd_register" drivers/power/supply/mediatek/ | grep -qvE "mtk_battery\.c|mtk_charger\.c"; then
+            cat << 'EOF' > drivers/power/supply/mediatek/moto_tcmd_stub.c
+          int moto_chg_tcmd_register(void *ops)
+          {
+              return 0;
+          }
+          EOF
+            echo "obj-y += moto_tcmd_stub.o" >> drivers/power/supply/mediatek/Makefile
+          fi
+
           make -j$(nproc) O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=0 KCFLAGS="-w" Image.gz-dtb dtbs || \
           make -j1 O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=0 KCFLAGS="-w" Image.gz-dtb dtbs
 
@@ -66,4 +89,13 @@ jobs:
             --base 0x40078000 \
             --kernel_offset 0x00008000 \
             --ramdisk_offset 0x07c08000 \
-            --tags_offset 0x0bc0
+            --tags_offset 0x0bc08000 \
+            --pagesize 2048 \
+            --header_version 2 \
+            -o out_halium/halium-boot.img
+
+      - name: Upload Halium boot artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: coful-halium-boot
+          path: out_halium/
