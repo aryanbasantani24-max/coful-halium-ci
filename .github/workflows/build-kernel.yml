@@ -20,14 +20,8 @@ jobs:
       - name: Apply Halium kernel config requirements
         run: |
           cd kernel
-          echo "=== ext_config files ==="
-          ls -la arch/arm64/configs/ext_config/ || true
-
-          BASE_DEF=$(find arch/arm64/configs -maxdepth 1 -type f -name '*_defconfig' | grep -iE 'k69v1_64_defconfig|mgk_64|mt6768|coful' | grep -v 'debug' | head -n 1)
-          if [ -z "$BASE_DEF" ]; then
-            BASE_DEF="arch/arm64/configs/k69v1_64_defconfig"
-          fi
-          echo "Base defconfig: $BASE_DEF"
+          mkdir -p out
+          BASE_DEF="arch/arm64/configs/k69v1_64_defconfig"
 
           cat << 'EOF' > /tmp/halium.fragment
           CONFIG_SYSVIPC=y
@@ -46,7 +40,7 @@ jobs:
           CONFIG_ANDROID_BINDERFS=y
           EOF
 
-          EXT_FILES=$(find arch/arm64/configs/ext_config -type f 2>/dev/null | grep -iE 'coful|mt6768' | sort || true)
+          EXT_FILES="arch/arm64/configs/ext_config/mt6768_defconfig.config arch/arm64/configs/ext_config/moto-mt6768.config arch/arm64/configs/ext_config/moto-k69v1_64-coful.config"
           echo "Merging ext_config files: $EXT_FILES"
 
           ARCH=arm64 scripts/kconfig/merge_config.sh -m -O out "$BASE_DEF" $EXT_FILES /tmp/halium.fragment
@@ -72,13 +66,4 @@ jobs:
             --base 0x40078000 \
             --kernel_offset 0x00008000 \
             --ramdisk_offset 0x07c08000 \
-            --tags_offset 0x0bc08000 \
-            --pagesize 2048 \
-            --header_version 2 \
-            -o out_halium/halium-boot.img
-
-      - name: Upload Halium boot artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: coful-halium-boot
-          path: out_halium/
+            --tags_offset 0x0bc0
