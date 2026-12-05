@@ -10,7 +10,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git bc bison flex libssl-dev make gcc-aarch64-linux-gnu clang lld libelf-dev ccache zip wget curl python3 abootimg mkbootimg
+          sudo apt-get install -y git bc bison flex libssl-dev make gcc-aarch64-linux-gnu clang lld llvm libelf-dev ccache zip wget curl python3 abootimg mkbootimg
 
       - name: Clone Motorola coful kernel and UBports Halium tools
         run: |
@@ -20,12 +20,22 @@ jobs:
       - name: Apply Halium kernel config requirements
         run: |
           cd kernel
+          echo "=== All config files ==="
+          find arch/arm64/configs -type f
           DEFCONFIG_PATH=$(find arch/arm64/configs -type f | grep -iE 'coful|moto|mgk_64|mt6768' | grep -v 'debug' | head -n 1)
           if [ -z "$DEFCONFIG_PATH" ]; then
             DEFCONFIG_PATH=$(find arch/arm64/configs -maxdepth 2 -type f -name '*defconfig' | grep -v 'debug' | head -n 1)
           fi
-          echo "Selected defconfig path: $DEFCONFIG_PATH"
+          echo "Selected base defconfig: $DEFCONFIG_PATH"
           cp "$DEFCONFIG_PATH" arch/arm64/configs/halium_coful_defconfig
+
+          # Append coful ext_config if Motorola separated it
+          COFUL_EXT=$(find arch/arm64/configs -type f | grep -i 'coful' | grep -v 'debug' | head -n 1)
+          if [ -n "$COFUL_EXT" ] && [ "$COFUL_EXT" != "$DEFCONFIG_PATH" ]; then
+            echo "Merging coful ext_config: $COFUL_EXT"
+            cat "$COFUL_EXT" >> arch/arm64/configs/halium_coful_defconfig
+          fi
+
           ../halium-tools/check-kernel-config arch/arm64/configs/halium_coful_defconfig -w || true
           cat << 'EOF' >> arch/arm64/configs/halium_coful_defconfig
           CONFIG_SYSVIPC=y
@@ -45,14 +55,11 @@ jobs:
           EOF
 
       - name: Compile Halium-patched kernel
-        env:
-          ARCH: arm64
-          SUBARCH: arm64
-          CROSS_COMPILE: aarch64-linux-gnu-
         run: |
           cd kernel
-          make O=out halium_coful_defconfig
-          make -j$(nproc) O=out Image.gz-dtb dtbs
+          make O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=0 halium_coful_defconfig
+          make -j$(nproc) O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=0 KCFLAGS="-w" Image.gz-dtb dtbs || \
+          make -j1 O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=0 KCFLAGS="-w" Image.gz-dtb dtbs
 
       - name: Pack halium-boot.img with Halium 12 initramfs
         run: |
