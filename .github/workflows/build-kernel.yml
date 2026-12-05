@@ -20,9 +20,14 @@ jobs:
       - name: Apply Halium kernel config requirements
         run: |
           cd kernel
-          DEFCONFIG=$(ls arch/arm64/configs/ | grep -iE 'coful|mt6768' | head -n 1)
-          echo "Detected defconfig: $DEFCONFIG"
-          cp "arch/arm64/configs/$DEFCONFIG" arch/arm64/configs/halium_coful_defconfig
+          echo "=== Available defconfigs ==="
+          find arch/arm64/configs -type f
+          DEFCONFIG_PATH=$(find arch/arm64/configs -type f | grep -iE 'coful|moto|mgk_64|mt6768' | grep -v 'debug' | head -n 1)
+          if [ -z "$DEFCONFIG_PATH" ]; then
+            DEFCONFIG_PATH=$(find arch/arm64/configs -maxdepth 2 -type f -name '*defconfig' | grep -v 'debug' | head -n 1)
+          fi
+          echo "Selected defconfig path: $DEFCONFIG_PATH"
+          cp "$DEFCONFIG_PATH" arch/arm64/configs/halium_coful_defconfig
           ../halium-tools/check-kernel-config arch/arm64/configs/halium_coful_defconfig -w || true
           cat << 'EOF' >> arch/arm64/configs/halium_coful_defconfig
           CONFIG_SYSVIPC=y
