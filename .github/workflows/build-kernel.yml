@@ -10,14 +10,12 @@ jobs:
       - name: Install build packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison flex libssl-dev make gcc-aarch64-linux-gnu clang lld libelf-dev ccache zip
+          sudo apt-get install -y git bc bison flex libssl-dev make gcc-aarch64-linux-gnu clang lld libelf-dev ccache zip
 
-      - name: Checkout kernel source
-        uses: actions/checkout@v4
-        with:
-          repository: aryanbasantani24-max/kernel_motorola_coful
-          path: kernel
-          fetch-depth: 1
+      - name: Clone Motorola coful kernel tag
+        run: |
+          git clone --branch MMI-S3RWBS32.125-29-2-4-3 --depth 1 https://github.com/MotorolaMobilityLLC/kernel-mtk.git kernel
+          ls -la kernel/arch/arm64/configs/
 
       - name: Configure and compile arm64 kernel
         env:
@@ -26,7 +24,9 @@ jobs:
           CROSS_COMPILE: aarch64-linux-gnu-
         run: |
           cd kernel
-          make O=out coful_defconfig
+          DEFCONFIG=$(ls arch/arm64/configs/ | grep -iE 'coful|mt6768' | head -n 1)
+          echo "Using defconfig: $DEFCONFIG"
+          make O=out "$DEFCONFIG"
           make -j$(nproc) O=out Image.gz-dtb dtbo.img
 
       - name: Upload kernel artifacts
