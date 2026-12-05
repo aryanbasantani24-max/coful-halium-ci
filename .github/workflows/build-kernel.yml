@@ -15,7 +15,7 @@ jobs:
       - name: Checkout kernel source
         uses: actions/checkout@v4
         with:
-          repository: <YOUR_USERNAME>/kernel_motorola_coful
+          repository: aryanbasantani24-max/kernel_motorola_coful
           path: kernel
           fetch-depth: 1
 
@@ -26,7 +26,7 @@ jobs:
           CROSS_COMPILE: aarch64-linux-gnu-
         run: |
           cd kernel
-          make O=out <YOUR_COFUL_DEFCONFIG>
+          make O=out coful_defconfig
           make -j$(nproc) O=out Image.gz-dtb dtbo.img
 
       - name: Upload kernel artifacts
