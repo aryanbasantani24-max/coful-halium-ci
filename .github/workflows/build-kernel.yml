@@ -1,0 +1,38 @@
+name: Build Coful Kernel
+
+on:
+  workflow_dispatch:
+
+jobs:
+  kernel:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev make gcc-aarch64-linux-gnu clang lld libelf-dev ccache zip
+
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          repository: <YOUR_USERNAME>/kernel_motorola_coful
+          path: kernel
+          fetch-depth: 1
+
+      - name: Configure and compile arm64 kernel
+        env:
+          ARCH: arm64
+          SUBARCH: arm64
+          CROSS_COMPILE: aarch64-linux-gnu-
+        run: |
+          cd kernel
+          make O=out <YOUR_COFUL_DEFCONFIG>
+          make -j$(nproc) O=out Image.gz-dtb dtbo.img
+
+      - name: Upload kernel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: coful-kernel-out
+          path: |
+            kernel/out/arch/arm64/boot/Image.gz-dtb
+            kernel/out/arch/arm64/boot/dtbo.img
