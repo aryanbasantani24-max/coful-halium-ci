@@ -1,38 +1,78 @@
-name: Build Coful Kernel
+name: Build Coful Halium Boot
 
 on:
   workflow_dispatch:
 
 jobs:
-  kernel:
+  build-halium-boot:
     runs-on: ubuntu-22.04
     steps:
-      - name: Install build packages
+      - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git bc bison flex libssl-dev make gcc-aarch64-linux-gnu clang lld libelf-dev ccache zip
+          sudo apt-get install -y git bc bison flex libssl-dev make gcc-aarch64-linux-gnu clang lld libelf-dev ccache zip wget curl python3 abootimg mkbootimg
 
-      - name: Clone Motorola coful kernel tag
+      - name: Clone Motorola coful kernel and UBports Halium tools
         run: |
           git clone --branch MMI-S3RWBS32.125-29-2-4-3 --depth 1 https://github.com/MotorolaMobilityLLC/kernel-mtk.git kernel
-          ls -la kernel/arch/arm64/configs/
+          git clone --depth 1 https://gitlab.com/ubports/porting/community-ports/halium-generic-adaptation-build-tools.git halium-tools
 
-      - name: Configure and compile arm64 kernel
+      - name: Apply Halium kernel config requirements
+        run: |
+          cd kernel
+          DEFCONFIG=$(ls arch/arm64/configs/ | grep -iE 'coful|mt6768' | head -n 1)
+          echo "Detected defconfig: $DEFCONFIG"
+          cp "arch/arm64/configs/$DEFCONFIG" arch/arm64/configs/halium_coful_defconfig
+          ../halium-tools/check-kernel-config arch/arm64/configs/halium_coful_defconfig -w || true
+          cat << 'EOF' >> arch/arm64/configs/halium_coful_defconfig
+          CONFIG_SYSVIPC=y
+          CONFIG_DEVTMPFS=y
+          CONFIG_DEVTMPFS_MOUNT=y
+          CONFIG_NAMESPACES=y
+          CONFIG_UTS_NS=y
+          CONFIG_IPC_NS=y
+          CONFIG_PID_NS=y
+          CONFIG_NET_NS=y
+          CONFIG_CGROUPS=y
+          CONFIG_CGROUP_DEVICE=y
+          CONFIG_CGROUP_FREEZER=y
+          CONFIG_SECURITY_APPARMOR=y
+          CONFIG_DEFAULT_SECURITY_APPARMOR=y
+          CONFIG_ANDROID_BINDERFS=y
+          EOF
+
+      - name: Compile Halium-patched kernel
         env:
           ARCH: arm64
           SUBARCH: arm64
           CROSS_COMPILE: aarch64-linux-gnu-
         run: |
           cd kernel
-          DEFCONFIG=$(ls arch/arm64/configs/ | grep -iE 'coful|mt6768' | head -n 1)
-          echo "Using defconfig: $DEFCONFIG"
-          make O=out "$DEFCONFIG"
+          make O=out halium_coful_defconfig
           make -j$(nproc) O=out Image.gz-dtb dtbo.img
 
-      - name: Upload kernel artifacts
+      - name: Pack halium-boot.img with Halium 12 initramfs
+        run: |
+          mkdir -p out_halium
+          wget -O out_halium/halium-boot-ramdisk.img "https://ci.ubports.com/job/halium-12.0-arm64-hybris-boot/lastSuccessfulBuild/artifact/out/target/product/halium_arm64/ramdisk.img" || \
+          wget -O out_halium/halium-boot-ramdisk.img "https://ci.ubports.com/job/ubuntu-touch-hybris-rootfs-focal/lastSuccessfulBuild/artifact/halium-boot-ramdisk-arm64.img"
+
+          mkbootimg \
+            --kernel kernel/out/arch/arm64/boot/Image.gz-dtb \
+            --ramdisk out_halium/halium-boot-ramdisk.img \
+            --cmdline "bootopt=64S3,32N2,64N2" \
+            --base 0x40078000 \
+            --kernel_offset 0x00008000 \
+            --ramdisk_offset 0x07c08000 \
+            --tags_offset 0x0bc08000 \
+            --pagesize 2048 \
+            --header_version 2 \
+            -o out_halium/halium-boot.img
+
+          cp kernel/out/arch/arm64/boot/dtbo.img out_halium/dtbo.img || true
+
+      - name: Upload Halium boot artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: coful-kernel-out
-          path: |
-            kernel/out/arch/arm64/boot/Image.gz-dtb
-            kernel/out/arch/arm64/boot/dtbo.img
+          name: coful-halium-boot
+          path: out_halium/
